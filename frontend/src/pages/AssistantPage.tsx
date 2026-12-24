@@ -94,9 +94,13 @@ export default function AssistantPage() {
   const scripts = useFetch<Script[]>('/assistant/scripts')
   const newsList = useFetch<News[]>('/news')
   const testList = useFetch<TestSummary[]>('/tests')
+  // News the assistant found with its search arrives with its titles: the /news list holds
+  // only the newest items of each channel.
+  const [foundTitles, setFoundTitles] = useState<Titles>({})
   const titles: Titles = {}
   newsList.data?.forEach((n) => { titles[`/news/${n.id}`] = n.title })
   testList.data?.forEach((t) => { titles[`/tests/${t.id}`] = `«${t.title}»` })
+  Object.assign(titles, foundTitles)
   const demo = status.data ? !status.data.ai : true
   const bulb = useRef<BulbController | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
@@ -171,6 +175,7 @@ export default function AssistantPage() {
     start(text)
     let raw = ''
     let spoken = 0 // how many characters of raw text were already fed to the bulb's mouth
+    const found: Titles = {} // this answer's search results, for reading it aloud
     try {
       const res = await fetch('/api/assistant/chat', {
         method: 'POST',
@@ -194,6 +199,10 @@ export default function AssistantPage() {
           if (!chunk.startsWith('data: ')) continue
           const ev = JSON.parse(chunk.slice(6))
           if (ev.type === 'search') setPhase('search')
+          if (ev.type === 'titles') {
+            Object.assign(found, ev.titles)
+            setFoundTitles((prev) => ({ ...prev, ...ev.titles }))
+          }
           if (ev.type === 'error') throw new Error(ev.error)
           if (ev.type === 'text') {
             setPhase('speak')
@@ -209,7 +218,7 @@ export default function AssistantPage() {
         }
       }
       updateLast((m) => ({ ...m, content: visible(raw) }))
-      if (voice) speakAloud(withTitles(visible(raw), titles, t('ai.material')), lang)
+      if (voice) speakAloud(withTitles(visible(raw), { ...titles, ...found }, t('ai.material')), lang)
       finish((raw.match(VERDICT_RE)?.[1] ?? 'none') as Verdict)
     } catch (e) {
       updateLast(() => ({ role: 'assistant', content: (e as Error).message, error: true }))

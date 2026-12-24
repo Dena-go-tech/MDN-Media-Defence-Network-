@@ -72,7 +72,7 @@ export default function AssistantSettings() {
 
       <label className="check">
         <input type="checkbox" checked={draft.site_context} onChange={(e) => set('site_context', e.target.checked)} />
-        Давать ИИ материалы сайта: опубликованные новости и тесты
+        Давать ИИ материалы сайта: опубликованные новости и тесты, а также поиск по новостям каналов
       </label>
       <p className="muted small">
         Сейчас в контекст попадает {data.context.news} новостей и {data.context.tests} тестов

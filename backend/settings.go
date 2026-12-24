@@ -71,6 +71,7 @@ func truncate(s string, n int) string {
 
 // siteContext renders published news and tests as a block for the system prompt. Imported
 // news is left out: outside text must not reach the prompt or crowd out the site's own material.
+// The assistant finds it with the search_news tool instead (assistant_news.go).
 func (a *App) siteContext(ctx context.Context) (text string, news, tests int, err error) {
 	var b strings.Builder
 	b.WriteString("Ниже материалы сайта Media Defence Network KG на текущий момент. Это твоя база знаний о содержимом платформы: Чтобы сослаться на материал, напиши его путь из атрибута path (например /news/12 или /tests/3): на сайте путь автоматически заменяется кликабельным названием материала. Поэтому не пиши название рядом с путём и не бери его в кавычки, иначе оно повторится дважды. Если пользователь просит ссылку на материал, дай именно путь. Не придумывай пути, которых нет в списке. Если ответа в материалах нет, так и скажи или используй другие источники.\n\n")

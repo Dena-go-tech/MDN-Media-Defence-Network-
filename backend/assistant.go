@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
@@ -13,9 +14,9 @@ import (
 )
 
 const (
-	maxHistory     = 20
-	maxMessageLen  = 8000
-	maxContinuance = 3
+	maxHistory    = 20
+	maxMessageLen = 8000
+	maxRounds     = 8 // requests per answer: pause_turn continuations plus news searches
 )
 
 type chatMessage struct {
@@ -78,6 +79,12 @@ func (a *App) assistantChat(w http.ResponseWriter, r *http.Request) {
 	if in.Lang == "ky" {
 		system = append(system, anthropic.BetaTextBlockParam{Text: "Пользователь выбрал на сайте кыргызский язык. Отвечай на кыргызском языке, если только пользователь сам не пишет на другом языке."})
 	}
+	// The date changes daily, so it also goes after the cached block.
+	today := "Сегодня " + time.Now().Format("2006-01-02") + "."
+	if cfg.SiteContext {
+		today += " Материалы редакции даны выше; новости подключённых каналов Кыргызстана ищи инструментом " + newsToolName + "."
+	}
+	system = append(system, anthropic.BetaTextBlockParam{Text: today})
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -104,31 +111,46 @@ func (a *App) assistantChat(w http.ResponseWriter, r *http.Request) {
 		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
 		Messages:     msgs,
 	}
+	if cfg.SiteContext {
+		params.Tools = append(params.Tools, newsToolParam())
+	}
 	if cfg.WebSearch {
-		params.Tools = []anthropic.BetaToolUnionParam{{
+		params.Tools = append(params.Tools, anthropic.BetaToolUnionParam{
 			OfWebSearchTool20260209: &anthropic.BetaWebSearchTool20260209Param{MaxUses: param.NewOpt[int64](5)},
-		}}
+		})
 	}
 
-	// The web search tool runs server-side; a long search turn may come back as
-	// pause_turn, in which case we resend the partial answer to let it continue.
-	for i := 0; i <= maxContinuance; i++ {
+	// A turn can take several requests: the server-side web search may stop with pause_turn
+	// (resend to let it continue), and a news search stops with tool_use (run it, send the result).
+	wroteText := false // text already shown, so the next round's text starts a new paragraph
+	for round := 0; ; round++ {
+		if round == maxRounds {
+			send(map[string]any{"type": "error", "error": "Ассистент не успел ответить, попробуйте спросить короче."})
+			return
+		}
 		stream := a.claude.Beta.Messages.NewStreaming(r.Context(), params)
 		var acc anthropic.BetaMessage
+		roundText := false
 		for stream.Next() {
 			ev := stream.Current()
 			_ = acc.Accumulate(ev)
 			switch e := ev.AsAny().(type) {
 			case anthropic.BetaRawContentBlockStartEvent:
-				if _, ok := e.ContentBlock.AsAny().(anthropic.BetaServerToolUseBlock); ok {
+				switch e.ContentBlock.AsAny().(type) {
+				case anthropic.BetaServerToolUseBlock, anthropic.BetaToolUseBlock:
 					send(map[string]any{"type": "search"})
 				}
 			case anthropic.BetaRawContentBlockDeltaEvent:
 				if d, ok := e.Delta.AsAny().(anthropic.BetaTextDelta); ok {
+					if !roundText && wroteText {
+						send(map[string]any{"type": "text", "text": "\n\n"})
+					}
+					roundText = true
 					send(map[string]any{"type": "text", "text": d.Text})
 				}
 			}
 		}
+		wroteText = wroteText || roundText
 		if err := stream.Err(); err != nil {
 			log.Printf("assistant: %v", err)
 			send(map[string]any{"type": "error", "error": "Ассистент временно недоступен, попробуйте позже."})
@@ -137,6 +159,22 @@ func (a *App) assistantChat(w http.ResponseWriter, r *http.Request) {
 		switch acc.StopReason {
 		case anthropic.BetaStopReasonPauseTurn:
 			params.Messages = append(params.Messages, acc.ToParam())
+			continue
+		case anthropic.BetaStopReasonToolUse:
+			params.Messages = append(params.Messages, acc.ToParam())
+			var results []anthropic.BetaContentBlockParamUnion
+			for _, block := range acc.Content {
+				tu, ok := block.AsAny().(anthropic.BetaToolUseBlock)
+				if !ok {
+					continue
+				}
+				text, isErr, titles := a.runAssistantTool(r.Context(), tu.Name, tu.JSON.Input.Raw(), in.Lang)
+				if len(titles) > 0 {
+					send(map[string]any{"type": "titles", "titles": titles})
+				}
+				results = append(results, anthropic.NewBetaToolResultBlock(tu.ID, text, isErr))
+			}
+			params.Messages = append(params.Messages, anthropic.NewBetaUserMessage(results...))
 			continue
 		case anthropic.BetaStopReasonRefusal:
 			send(map[string]any{"type": "error", "error": "С этим запросом ассистент помочь не может."})
