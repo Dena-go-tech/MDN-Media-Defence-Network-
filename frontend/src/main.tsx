@@ -92,7 +92,10 @@ function Footer() {
   return (
     <footer className="footer">
       <div className="container footer-inner">
-        <span><strong>Media Defence Network KG</strong> · © {new Date().getFullYear()}</span>
+        <div className="footer-brand">
+          <span><strong>Media Defence Network KG</strong> · © {new Date().getFullYear()}</span>
+          <span>{t('footer.project')}</span>
+        </div>
         <nav aria-label={t('footer.links')}>
           <Link to="/news">{t('nav.news')}</Link>
           <Link to="/tests">{t('nav.tests')}</Link>

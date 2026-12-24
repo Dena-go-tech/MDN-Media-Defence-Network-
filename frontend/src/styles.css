@@ -130,6 +130,7 @@ label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .footer { background: var(--surface); border-top: var(--bw) solid var(--ink); color: var(--muted); font-size: 16px; }
 .footer-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; padding-top: 36px; padding-bottom: 36px; }
 .footer strong { color: var(--text); font-weight: 800; }
+.footer-brand { display: flex; flex-direction: column; gap: 4px; }
 .footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; font-weight: 700; color: var(--text); }
 .footer nav a:hover { color: var(--accent); }
 

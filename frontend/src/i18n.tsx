@@ -15,6 +15,7 @@ const ru = {
   'header.lang': 'Язык сайта',
   'footer.links': 'Ссылки в подвале',
   'footer.assistant': 'ИИ-ассистент',
+  'footer.project': 'В рамках проекта «Молодёжь за мир»',
 
   'common.loading': 'Загрузка…',
   'common.notFound': 'Не найдено',
@@ -235,6 +236,7 @@ const ky: Record<TKey, string> = {
   'header.lang': 'Сайттын тили',
   'footer.links': 'Шилтемелер',
   'footer.assistant': 'ЖИ-жардамчы',
+  'footer.project': '«Тынчтык үчүн жаштар» долбоорунун алкагында',
 
   'common.loading': 'Жүктөлүүдө…',
   'common.notFound': 'Табылган жок',
