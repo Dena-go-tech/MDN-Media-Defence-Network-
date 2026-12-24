@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type News struct {
@@ -84,12 +86,79 @@ func feedQuery(q url.Values) (limit, offset int, order string) {
 	return limit, offset, order
 }
 
-// newsFeed serves the home page's endless list: all published news, one page at a time.
+const (
+	searchMaxRunes = 200
+	searchMaxWords = 8
+	searchMinStem  = 4
+)
+
+// softEndings are the vowels and signs Russian and Kyrgyz words change at the end.
+const softEndings = "аеёиоуыэюяйьъөү"
+
+// searchPatterns turns a search box query into ILIKE patterns, one per word; a news item
+// must contain all of them. Only letters and digits survive, so no LIKE wildcard can come
+// from the user. A long Cyrillic word loses its changing ending, so "журналисты" also
+// finds "журналистов". An empty result (never nil: a NULL array matches nothing) means
+// no search.
+func searchPatterns(query string) []string {
+	if r := []rune(query); len(r) > searchMaxRunes {
+		query = string(r[:searchMaxRunes])
+	}
+	words := strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	// One-letter words ("в", "и") match nearly everything; keep them only when nothing else is left.
+	long := words[:0:0]
+	for _, w := range words {
+		if utf8.RuneCountInString(w) > 1 {
+			long = append(long, w)
+		}
+	}
+	if len(long) > 0 {
+		words = long
+	}
+	patterns := []string{}
+	seen := map[string]bool{}
+	for _, w := range words {
+		w = stemWord(w)
+		if seen[w] {
+			continue
+		}
+		seen[w] = true
+		patterns = append(patterns, "%"+w+"%")
+		if len(patterns) == searchMaxWords {
+			break
+		}
+	}
+	return patterns
+}
+
+func stemWord(w string) string {
+	r := []rune(w)
+	if !unicode.Is(unicode.Cyrillic, r[0]) {
+		return w
+	}
+	for i := 0; i < 2 && len(r) > searchMinStem && strings.ContainsRune(softEndings, r[len(r)-1]); i++ {
+		r = r[:len(r)-1]
+	}
+	return string(r)
+}
+
+// Searched text: both languages and the channel name, so "kloop" finds the channel's news.
+const (
+	searchText  = `concat_ws(' ', title, summary, body, source_name, ky->>'title', ky->>'summary', ky->>'body')`
+	searchTitle = `concat_ws(' ', title, ky->>'title')`
+)
+
+// newsFeed serves the endless news list one page at a time: all published news, or with
+// ?q= the ones matching a search, those with every word in the title first.
 func (a *App) newsFeed(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, offset, order := feedQuery(q)
-	list, err := a.selectNews(r, `WHERE published AND ($1 = '' OR category = $1) ORDER BY `+order+` LIMIT $2 OFFSET $3`,
-		q.Get("category"), limit, offset)
+	// ILIKE ALL over an empty array is true, so without a search both conditions drop out.
+	list, err := a.selectNews(r, `WHERE published AND ($1 = '' OR category = $1) AND `+searchText+` ILIKE ALL ($4::text[])
+		ORDER BY `+searchTitle+` ILIKE ALL ($4::text[]) DESC, `+order+` LIMIT $2 OFFSET $3`,
+		q.Get("category"), limit, offset, searchPatterns(q.Get("q")))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "db error")
 		return

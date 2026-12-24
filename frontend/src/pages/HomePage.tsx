@@ -1,10 +1,10 @@
-import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { formatDate, readMinutes, type News, type Script, type TestSummary } from '../api'
 import { useLang, type TKey } from '../i18n'
 import { useFetch } from '../useFetch'
-import { Arrow, ICONS, Icon } from '../ui'
+import { Arrow } from '../ui'
 import NewsCard from './NewsCard'
+import SearchBar from './SearchBar'
 import TestCard, { SurveyBanner } from './TestCard'
 
 const QUICK_QUESTIONS: TKey[] = ['home.q1', 'home.q2', 'home.q3']
@@ -26,12 +26,11 @@ export default function HomePage() {
   const tests = useFetch<TestSummary[]>('/tests')
   const scripts = useFetch<Script[]>('/assistant/scripts')
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
 
   const ask = (q: string) => navigate(`/assistant?q=${encodeURIComponent(q)}`)
-  const onSearch = (e: FormEvent) => {
-    e.preventDefault()
-    if (query.trim()) ask(query.trim())
+  // Results open on the news page, where the feed can be paged and filtered.
+  const find = (q: string) => {
+    if (q) navigate(`/news?q=${encodeURIComponent(q)}`)
   }
 
   const list = news.data ?? []
@@ -48,16 +47,7 @@ export default function HomePage() {
         <span className="pill dot">{t('home.kicker')}</span>
         <h1>{t('home.title1')} <em>{t('home.title2')}</em></h1>
         <p>{t('home.lede')}</p>
-        <form className="searchbar" onSubmit={onSearch} role="search">
-          <Icon d={ICONS.search} size={22} />
-          <input
-            aria-label={t('home.searchLabel')}
-            placeholder={t('home.search')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <button className="btn dark" type="submit">{t('common.ask')}</button>
-        </form>
+        <SearchBar onFind={find} />
         <div className="chips">
           {QUICK_QUESTIONS.map((k) => <button key={k} type="button" className="chip" onClick={() => ask(t(k))}>{t(k)}</button>)}
         </div>

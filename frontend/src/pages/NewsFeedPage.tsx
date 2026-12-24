@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api, type News } from '../api'
 import { useLang } from '../i18n'
 import { useFetch } from '../useFetch'
 import NewsCard from './NewsCard'
+import SearchBar from './SearchBar'
 
 const ALL = ''
 const PAGE_SIZE = 12
 type Sort = 'new' | 'old'
 
-/** Pages through /news/feed; changing the filter or the language starts over. */
-function useNewsFeed(category: string, sort: Sort) {
+/** Pages through /news/feed; changing the search, the filter or the language starts over. */
+function useNewsFeed(category: string, sort: Sort, query: string) {
   const { lang } = useLang()
   const [items, setItems] = useState<News[]>([])
   const [loading, setLoading] = useState(true)
@@ -23,7 +25,7 @@ function useNewsFeed(category: string, sort: Sort) {
     const current = generation.current
     setLoading(true)
     setError(null)
-    api<News[]>(`/news/feed?limit=${PAGE_SIZE}&offset=${offset.current}&sort=${sort}&category=${encodeURIComponent(category)}`)
+    api<News[]>(`/news/feed?limit=${PAGE_SIZE}&offset=${offset.current}&sort=${sort}&category=${encodeURIComponent(category)}&q=${encodeURIComponent(query)}`)
       .then((page) => {
         if (current !== generation.current) return
         offset.current += page.length
@@ -40,7 +42,7 @@ function useNewsFeed(category: string, sort: Sort) {
         setError(e.message)
         setLoading(false)
       })
-  }, [category, sort, lang])
+  }, [category, sort, query, lang])
 
   useEffect(() => {
     generation.current += 1
@@ -57,7 +59,11 @@ export default function NewsFeedPage() {
   const { t, category } = useLang()
   const [cat, setCat] = useState(ALL)
   const [sort, setSort] = useState<Sort>('new')
-  const { items, loading, done, error, load } = useNewsFeed(cat, sort)
+  // The search lives in the address (/news?q=…): the home page links here, and back works.
+  const [params, setParams] = useSearchParams()
+  const query = (params.get('q') ?? '').trim()
+  const search = (q: string) => setParams(q ? { q } : {})
+  const { items, loading, done, error, load } = useNewsFeed(cat, sort, query)
   // The capped list has every rubric in it: each channel's newest items and all of the site's own.
   const list = useFetch<News[]>('/news')
   const cats = [...new Set((list.data ?? []).map((n) => n.category).filter(Boolean))]
@@ -88,6 +94,15 @@ export default function NewsFeedPage() {
           ))}
         </div>
       </div>
+      <div className="news-search">
+        <SearchBar value={query} onFind={search} />
+        {query && (
+          <div className="search-note">
+            <span>{t('search.results', { q: query })}</span>
+            <button type="button" className="btn secondary small" onClick={() => search('')}>{t('search.reset')}</button>
+          </div>
+        )}
+      </div>
       {cats.length > 0 && (
         <div className="seg" role="group" aria-label={t('home.rubrics')}>
           {[ALL, ...cats].map((c) => (
@@ -100,7 +115,14 @@ export default function NewsFeedPage() {
       <div className="grid">
         {items.map((n) => <NewsCard key={n.id} n={n} />)}
       </div>
-      {!loading && !error && items.length === 0 && <div className="empty flat">{t('home.feedEmpty')}</div>}
+      {!loading && !error && items.length === 0 && (query ? (
+        <div className="empty flat search-empty">
+          <p>{t('search.empty', { q: query })}</p>
+          <Link to={`/assistant?q=${encodeURIComponent(query)}`} className="btn secondary small">{t('search.ask')}</Link>
+        </div>
+      ) : (
+        <div className="empty flat">{t('home.feedEmpty')}</div>
+      ))}
       <div ref={sentinel} className="feed-status" aria-live="polite">
         {loading && <span className="muted">{t('common.loading')}</span>}
         {error && (
